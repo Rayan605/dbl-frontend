@@ -2,7 +2,7 @@
    LISTE PARTY / after dark
    Palette: nuit bleutée, magenta électrique, cyan froid.
    Typographie: Archivo, sans-serif néo-grotesque proche d'Helvetica.
-   Affiches: portrait 9:16, affichées ENTIÈREMENT (object-fit: contain).
+   Affiches: affichées ENTIÈREMENT, cadre au ratio réel de l'image.
    Feuille complète compatible avec les classes du site actuel.
 */
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;450;500;550;600;650;700;750;800&display=swap');
@@ -170,9 +170,8 @@ h1,h2,h3,h4 { color: var(--bright); font-family: var(--font); font-weight: 700;
 .event-card:hover { transform:translateY(-5px); border-color:rgba(241,129,229,.36);
   box-shadow:0 22px 64px rgba(0,0,0,.34),0 0 38px rgba(195,40,187,.07); }
 .event-card:hover::before { opacity:1; }
-/* 9:16, ZERO crop. La totalité des flyers portrait reste affichée. */
-.event-card-img { width:100%; aspect-ratio:9/16; object-fit:contain; object-position:center;
-  height:auto; background:#0b0d18; display:block; }
+/* Le cadre prend le ratio réel de l'affiche : image entière, sans bandes vides. */
+.event-card-img { width:100%; height:auto; aspect-ratio:auto; display:block; background:#0b0d18; }
 .event-card-placeholder { width:100%; aspect-ratio:9/16; display:flex; align-items:center;
   justify-content:center; padding:20px; text-align:center; font-size:30px; font-weight:750;
   color:rgba(237,242,255,.6); letter-spacing:-.07em;
@@ -415,7 +414,7 @@ h1,h2,h3,h4 { color: var(--bright); font-family: var(--font); font-weight: 700;
   .events-grid { grid-template-columns:minmax(0,1fr); gap:23px; width:min(100%,450px); margin-inline:auto; }
   .event-card-body { padding:17px 19px; }
   .event-card-title { font-size:21px; }
-  .event-card-img,.event-card-placeholder { aspect-ratio:9/16; }
+  .event-card-placeholder { aspect-ratio:9/16; }
   .recap-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
   .recap-card-overlay { padding:11px; }
   .recap-card-title { font-size:14px; }
