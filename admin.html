@@ -176,6 +176,7 @@
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('soirees')">Soirées</button>
     <button class="tab-btn" onclick="switchTab('formules')">Formules</button>
+    <button class="tab-btn" onclick="switchTab('promos')">Codes promo</button>
     <button class="tab-btn" onclick="switchTab('reservations')">Réservations</button>
     <button class="tab-btn" onclick="switchTab('users')">Utilisateurs</button>
     <button class="tab-btn" onclick="switchTab('notifs')">Notifications</button>
@@ -266,6 +267,21 @@
       <div id="formulasAdmin"></div>
       <div id="newFormulaWrap"></div>
       <div id="formulasAlert" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ TAB : CODES PROMO ═══════════ -->
+  <div id="tab-promos" class="tab-pane">
+    <div class="admin-block">
+      <div class="admin-block-title">Nouveau code promo</div>
+      <div class="admin-block-sub">Le client saisit le code sur la page de la soirée. Il ne marche que sur les formules cochées. Utilisations max : 0 = illimité (seules les réservations payées comptent).</div>
+      <div id="newPromoForm"></div>
+      <div id="newPromoAlert" style="margin-top:8px;"></div>
+      <button class="btn btn-gold" id="newPromoBtn" style="margin-top:12px;" onclick="createPromo()">Créer le code</button>
+    </div>
+    <div class="admin-block">
+      <div class="admin-block-title">Codes existants</div>
+      <div id="promosAdmin"><div class="label">Chargement…</div></div>
     </div>
   </div>
 
@@ -385,6 +401,7 @@ function switchTab(name) {
   document.querySelector(`.tab-btn[onclick="switchTab('${name}')"]`).classList.add('active');
   if (name === 'reservations') loadReservations();
   if (name === 'notifs') loadNotifs();
+  if (name === 'promos') loadPromos();
 }
 
 // ══════════════════════════════════════════════════════════
@@ -818,6 +835,188 @@ async function createFormula() {
 }
 
 // ══════════════════════════════════════════════════════════
+//  CODES PROMO
+// ══════════════════════════════════════════════════════════
+let promos = [];
+
+function promoLabel(p) {
+  return p.discount_type === 'percent' ? `-${p.discount_value} %` : `-${euros(p.discount_value)}`;
+}
+
+function promoIsExpired(p) {
+  if (!p.expires_at) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  return p.expires_at.slice(0, 10) < today;
+}
+
+function promoFormulaCheckboxes(prefix, selected) {
+  const sel = new Set(selected || []);
+  // Les formules gratuites (filles, 0 €) n'ont pas besoin de code
+  const list = formulas.filter(f => f.price_cents > 0 || sel.has(f.id));
+  if (!list.length) return '<span style="color:var(--muted);font-size:12px;">Aucune formule payante.</span>';
+  return list.map(f => `
+    <label class="ev-pick">
+      <input type="checkbox" class="ev-check ${prefix}-formula" value="${f.id}" ${sel.has(f.id) ? 'checked' : ''}>
+      <span>${esc(f.name)} <span style="color:var(--muted);">${euros(f.price_cents)}</span></span>
+    </label>`).join('');
+}
+
+function promoFieldsHtml(prefix, p) {
+  p = p || { code: '', discount_type: 'percent', discount_value: 10, max_uses: 0, expires_at: '', formula_ids: [] };
+  const val = p.discount_type === 'amount' ? (p.discount_value / 100) : p.discount_value;
+  return `
+    <div class="f-body-grid">
+      <div class="field"><label>Code</label>
+        <input type="text" id="${prefix}-code" value="${esc(p.code)}" maxlength="40" placeholder="ex : BIENVENUE10" style="text-transform:uppercase;"></div>
+      <div class="field"><label>Type de réduction</label>
+        <select id="${prefix}-type" onchange="document.getElementById('${prefix}-unit').textContent = this.value === 'percent' ? '%' : '€'">
+          <option value="percent" ${p.discount_type === 'percent' ? 'selected' : ''}>Pourcentage</option>
+          <option value="amount" ${p.discount_type === 'amount' ? 'selected' : ''}>Montant fixe</option>
+        </select></div>
+      <div class="field"><label>Valeur (<span id="${prefix}-unit">${p.discount_type === 'percent' ? '%' : '€'}</span>)</label>
+        <input type="number" id="${prefix}-value" value="${val}" min="0" step="any"></div>
+      <div class="field"><label>Utilisations max <span style="color:var(--muted);font-size:11px;">(0 = illimité)</span></label>
+        <input type="number" id="${prefix}-max" value="${p.max_uses || 0}" min="0"></div>
+      <div class="field"><label>Expire le <span style="color:var(--muted);font-size:11px;">(inclus, vide = jamais)</span></label>
+        <input type="date" id="${prefix}-exp" value="${p.expires_at ? p.expires_at.slice(0, 10) : ''}"></div>
+      <div class="field f-desc-field">
+        <label>Formules concernées</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;background:var(--raised);border:1px solid var(--border);border-radius:var(--r);padding:10px;max-height:150px;overflow-y:auto;">
+          ${promoFormulaCheckboxes(prefix, p.formula_ids)}
+        </div>
+      </div>
+    </div>`;
+}
+
+function readPromoFields(prefix) {
+  const type = document.getElementById(`${prefix}-type`).value;
+  const raw  = parseFloat(document.getElementById(`${prefix}-value`).value) || 0;
+  return {
+    code:           document.getElementById(`${prefix}-code`).value.trim().toUpperCase(),
+    discount_type:  type,
+    discount_value: type === 'amount' ? Math.round(raw * 100) : Math.round(raw),
+    max_uses:       +document.getElementById(`${prefix}-max`).value || 0,
+    expires_at:     document.getElementById(`${prefix}-exp`).value || null,
+    formula_ids:    Array.from(document.querySelectorAll(`.${prefix}-formula:checked`)).map(cb => +cb.value),
+  };
+}
+
+function checkPromoFields(d) {
+  if (d.code.length < 2) return 'Le code doit faire au moins 2 caractères.';
+  if (d.discount_value < 1) return 'Indique une réduction.';
+  if (d.discount_type === 'percent' && d.discount_value > 100) return 'Un pourcentage ne peut pas dépasser 100.';
+  if (!d.formula_ids.length) return 'Coche au moins une formule.';
+  return null;
+}
+
+async function loadPromos() {
+  if (!formulas.length) await loadFormulas();
+  document.getElementById('newPromoForm').innerHTML = promoFieldsHtml('np');
+  try {
+    const list = await apiFetch('/admin/promo-codes');
+    promos = Array.isArray(list) ? list : [];
+    renderPromos();
+  } catch (err) {
+    document.getElementById('promosAdmin').innerHTML = `<div class="label">${esc(err.message)}</div>`;
+  }
+}
+
+function renderPromos() {
+  const el = document.getElementById('promosAdmin');
+  if (!promos.length) { el.innerHTML = '<div class="label">Aucun code promo pour l\'instant.</div>'; return; }
+  const fname = id => (formulas.find(f => f.id === id) || {}).name || `#${id}`;
+  el.innerHTML = promos.map(p => {
+    const expired = promoIsExpired(p);
+    const full = p.max_uses > 0 && p.uses_count >= p.max_uses;
+    const status = !p.is_active ? ['Désactivé', 'full'] : expired ? ['Expiré', 'full'] : full ? ['Épuisé', 'full'] : ['Actif', 'ok'];
+    const uses = p.max_uses > 0 ? `${p.uses_count}/${p.max_uses}` : `${p.uses_count} util.`;
+    return `
+    <div class="f-card" id="pcard-${p.id}">
+      <div class="f-card-head" onclick="togglePromoCard(${p.id})">
+        <span class="f-card-name" style="font-family:monospace;letter-spacing:.05em;">${esc(p.code)}</span>
+        <span class="f-card-badge ${status[1]}">${status[0]}</span>
+        <span class="f-card-badge">${uses}</span>
+        <span style="color:var(--sub);font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.formula_ids.map(id => esc(fname(id))).join(', ')}</span>
+        <span class="f-card-price">${promoLabel(p)}</span>
+        <span class="f-card-chevron">▶</span>
+      </div>
+      <div class="f-card-body">
+        ${promoFieldsHtml(`pp${p.id}`, p)}
+        <div class="f-actions">
+          <button class="btn btn-gold" style="padding:9px 16px;font-size:12px;" onclick="savePromo(${p.id}, this)">Enregistrer</button>
+          <button class="btn btn-ghost" style="padding:9px 14px;font-size:12px;" onclick="togglePromoActive(${p.id}, this)">${p.is_active ? 'Désactiver' : 'Réactiver'}</button>
+          <button class="btn btn-red" style="padding:9px 14px;font-size:12px;margin-left:auto;" onclick="deletePromo(${p.id}, this)">Supprimer</button>
+        </div>
+        <div id="pp-alert-${p.id}" style="margin-top:8px;"></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function togglePromoCard(id) {
+  const card = document.getElementById(`pcard-${id}`);
+  const wasOpen = card.classList.contains('open');
+  document.querySelectorAll('#promosAdmin .f-card').forEach(c => c.classList.remove('open'));
+  if (!wasOpen) card.classList.add('open');
+}
+
+function replacePromo(updated) {
+  const idx = promos.findIndex(x => x.id === updated.id);
+  if (idx !== -1) promos[idx] = updated; else promos.unshift(updated);
+}
+
+async function createPromo() {
+  const alertBox = document.getElementById('newPromoAlert');
+  clearAlert(alertBox);
+  const d = readPromoFields('np');
+  const errMsg = checkPromoFields(d);
+  if (errMsg) { showAlert(alertBox, errMsg); return; }
+  const btn = document.getElementById('newPromoBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+  try {
+    const created = await apiFetch('/admin/promo-codes', { method: 'POST', body: { ...d, is_active: 1 } });
+    replacePromo(created);
+    renderPromos();
+    document.getElementById('newPromoForm').innerHTML = promoFieldsHtml('np');
+    showAlert(alertBox, `Code ${created.code} créé.`, 'success');
+  } catch (err) { showAlert(alertBox, err.message); }
+  finally { btn.disabled = false; btn.textContent = 'Créer le code'; }
+}
+
+async function savePromo(id, btn) {
+  const alertBox = document.getElementById(`pp-alert-${id}`);
+  clearAlert(alertBox);
+  const d = readPromoFields(`pp${id}`);
+  const errMsg = checkPromoFields(d);
+  if (errMsg) { showAlert(alertBox, errMsg); return; }
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+  try {
+    replacePromo(await apiFetch(`/admin/promo-codes/${id}`, { method: 'PATCH', body: d }));
+    renderPromos();
+  } catch (err) { showAlert(alertBox, err.message); btn.disabled = false; btn.textContent = 'Enregistrer'; }
+}
+
+async function togglePromoActive(id, btn) {
+  const p = promos.find(x => x.id === id);
+  btn.disabled = true;
+  try {
+    replacePromo(await apiFetch(`/admin/promo-codes/${id}`, { method: 'PATCH', body: { is_active: p.is_active ? 0 : 1 } }));
+    renderPromos();
+  } catch (err) { showAlert(document.getElementById(`pp-alert-${id}`), err.message); btn.disabled = false; }
+}
+
+async function deletePromo(id, btn) {
+  const p = promos.find(x => x.id === id);
+  if (!confirm(`Supprimer le code ${p?.code} ? Les réservations déjà faites gardent leur réduction.`)) return;
+  btn.disabled = true; btn.textContent = '…';
+  try {
+    await apiFetch(`/admin/promo-codes/${id}`, { method: 'DELETE' });
+    promos = promos.filter(x => x.id !== id);
+    renderPromos();
+  } catch (err) { showAlert(document.getElementById(`pp-alert-${id}`), err.message); btn.disabled = false; btn.textContent = 'Supprimer'; }
+}
+
+// ══════════════════════════════════════════════════════════
 //  RÉSERVATIONS
 // ══════════════════════════════════════════════════════════
 async function loadReservations() {
@@ -852,7 +1051,7 @@ async function loadReservations() {
         </td>
         <td style="color:var(--text);">${esc(r.formula_name||'')}</td>
         <td><span class="status-pill ${r.status}">${r.status}</span></td>
-        <td style="color:var(--accent);font-weight:600;">${r.amount_paid_cents ? euros(r.amount_paid_cents) : '—'}</td>
+        <td style="color:var(--accent);font-weight:600;">${r.amount_paid_cents ? euros(r.amount_paid_cents) : (r.status === 'paid' ? '0 €' : '—')}${r.promo_code ? `<div style="font-size:11px;font-weight:500;color:var(--sub);">${esc(r.promo_code)} · -${euros(r.discount_cents || 0)}</div>` : ''}</td>
         <td style="font-size:12px;color:var(--sub);white-space:nowrap;">${fmtDate(r.created_at)}</td>
         <td>${r.qr_token ? `<button class="qr-btn" onclick="openQr(${r.id})">QR</button>` : '<span style="color:var(--muted);font-size:12px;">—</span>'}</td>
       </tr>`).join('');

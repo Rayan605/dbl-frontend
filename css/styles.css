@@ -442,3 +442,19 @@ h1,h2,h3,h4 { color: var(--bright); font-family: var(--font); font-weight: 700;
     animation-iteration-count:1 !important; transition-duration:.01ms !important; }
   .fade-up { opacity:1; transform:none; }
 }
+
+/* ── Code promo (event.html) ───────────────────────────── */
+.promo-box { margin-top:20px; padding:16px; border:1px solid var(--border); border-radius:var(--r); background:var(--surface); }
+.promo-label { display:block; font-size:13px; font-weight:600; color:var(--text); margin-bottom:10px; }
+.promo-row { display:flex; gap:10px; }
+.promo-input { flex:1; min-width:0; appearance:none; padding:12px 14px; border:1px solid var(--border); border-radius:var(--r);
+  background:var(--raised); color:var(--bright); font-family:var(--font); font-size:15px; letter-spacing:.06em; text-transform:uppercase; outline:none; }
+.promo-input::placeholder { color:var(--muted); text-transform:none; letter-spacing:0; }
+.promo-input:focus { border-color:var(--cyan); }
+.promo-btn { white-space:nowrap; padding-left:18px; padding-right:18px; }
+.promo-msg { margin-top:10px; font-size:13px; min-height:0; }
+.promo-msg:empty { display:none; }
+.promo-msg.success { color:var(--cyan); }
+.promo-msg.error { color:var(--danger); }
+.promo-old-price { text-decoration:line-through; color:var(--muted); font-size:.7em; font-weight:500; margin-right:4px; }
+@media (max-width:480px) { .promo-row { flex-direction:column; } .promo-btn { width:100%; } }

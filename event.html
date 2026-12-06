@@ -21,6 +21,7 @@ if (params.get('cancelled')) showAlert(document.getElementById('alertBox'), 'Pai
 
 let selectedFormulaId = null;
 let selectedFormuleFree = false;
+let appliedPromo = null; // { code, final_price_cents, original_price_cents, label, formula_id }
 
 async function load() {
   const pc = document.getElementById('pageContent');
@@ -103,6 +104,16 @@ function render(ev, formulas, avail) {
         }).join('')}
       </div>
 
+      ${resaClosed ? '' : `
+      <div id="promoBox" class="promo-box">
+        <label for="promoInput" class="promo-label">Un code promo ?</label>
+        <div class="promo-row">
+          <input type="text" id="promoInput" class="promo-input" placeholder="Entre ton code" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button type="button" id="promoApply" class="btn btn-outline promo-btn">Appliquer</button>
+        </div>
+        <div id="promoMsg" class="promo-msg"></div>
+      </div>`}
+
       <div id="resAlert" style="margin-top:16px;"></div>
 
       ${resaClosed ? '<div class="alert info" style="text-align:center;font-weight:600;">🔒 Réservations fermées pour cette soirée.</div>' : `
@@ -150,10 +161,96 @@ function render(ev, formulas, avail) {
       el.classList.add('selected');
       selectedFormulaId = +el.dataset.id;
       selectedFormuleFree = el.dataset.girls === 'true';
+      onFormulaChanged();
     });
   });
 
-  document.getElementById('reserveBtn').addEventListener('click', reserve);
+  const reserveBtn = document.getElementById('reserveBtn');
+  if (reserveBtn) reserveBtn.addEventListener('click', reserve);
+  const promoApply = document.getElementById('promoApply');
+  if (promoApply) {
+    promoApply.addEventListener('click', () => applyPromo());
+    document.getElementById('promoInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); applyPromo(); }
+    });
+  }
+}
+
+// ── Code promo ────────────────────────────────────────────
+function promoMsg(text, type) {
+  const el = document.getElementById('promoMsg');
+  if (!el) return;
+  el.className = 'promo-msg' + (type ? ' ' + type : '');
+  el.textContent = text || '';
+}
+
+function resetPricesDisplay() {
+  document.querySelectorAll('.formula-card').forEach(card => {
+    const priceEl = card.querySelector('.formula-price');
+    if (priceEl && priceEl.dataset.orig) {
+      priceEl.innerHTML = priceEl.dataset.orig;
+      delete priceEl.dataset.orig;
+    }
+  });
+}
+
+function showPromoPrice(formulaId, promo) {
+  resetPricesDisplay();
+  const card = document.querySelector(`.formula-card[data-id="${formulaId}"]`);
+  const priceEl = card && card.querySelector('.formula-price');
+  if (!priceEl) return;
+  priceEl.dataset.orig = priceEl.innerHTML;
+  const finalTxt = promo.final_price_cents === 0 ? 'GRATUIT' : formatPrice(promo.final_price_cents);
+  priceEl.innerHTML = `<span class="promo-old-price">${formatPrice(promo.original_price_cents)}</span> ${finalTxt}`;
+}
+
+function updateReserveLabel() {
+  const btn = document.getElementById('reserveBtn');
+  if (!btn || btn.disabled) return;
+  btn.textContent = (appliedPromo && appliedPromo.final_price_cents === 0)
+    ? 'Réserver gratuitement →' : 'Réserver et payer →';
+}
+
+async function applyPromo() {
+  const input = document.getElementById('promoInput');
+  if (!input) return;
+  const code = input.value.trim();
+  appliedPromo = null;
+  resetPricesDisplay();
+  updateReserveLabel();
+  if (!code) { promoMsg(''); return; }
+  if (!selectedFormulaId) {
+    promoMsg('Choisis d\'abord ta formule, puis applique le code.', 'error');
+    return;
+  }
+  if (selectedFormuleFree) {
+    promoMsg('Cette formule est déjà gratuite.', 'error');
+    return;
+  }
+  const btn = document.getElementById('promoApply');
+  btn.disabled = true;
+  try {
+    const res = await apiFetch('/promo-codes/validate', {
+      method: 'POST',
+      body: { code, formula_id: selectedFormulaId, event_id: +eventId },
+    });
+    appliedPromo = { ...res, formula_id: selectedFormulaId };
+    input.value = res.code;
+    showPromoPrice(selectedFormulaId, res);
+    promoMsg(`Code ${res.code} appliqué (${res.label}) : tu paies ${res.final_price_cents === 0 ? 'rien du tout' : formatPrice(res.final_price_cents)}.`, 'success');
+  } catch (err) {
+    promoMsg(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    updateReserveLabel();
+  }
+}
+
+function onFormulaChanged() {
+  const input = document.getElementById('promoInput');
+  // Si un code est saisi, on le revérifie pour la nouvelle formule
+  if (input && input.value.trim()) applyPromo();
+  else { appliedPromo = null; resetPricesDisplay(); promoMsg(''); updateReserveLabel(); }
 }
 
 async function reserve() {
@@ -187,17 +284,29 @@ async function reserve() {
     return;
   }
 
-  btn.innerHTML = '<span class="spinner"></span> Redirection Stripe...';
+  // Code saisi mais pas (ou plus) validé pour cette formule → on bloque
+  const promoInput = document.getElementById('promoInput');
+  const typedCode = promoInput ? promoInput.value.trim() : '';
+  if (typedCode && !(appliedPromo && appliedPromo.formula_id === selectedFormulaId)) {
+    showAlert(alertBox, 'Ton code promo n\'est pas valide pour cette formule. Corrige-le ou efface-le.');
+    btn.disabled = false;
+    return;
+  }
+  const promoCode = appliedPromo ? appliedPromo.code : null;
+
+  btn.innerHTML = promoCode && appliedPromo.final_price_cents === 0
+    ? '<span class="spinner"></span> Réservation en cours...'
+    : '<span class="spinner"></span> Redirection Stripe...';
   try {
     const data = await apiFetch('/reservations/checkout', {
       method: 'POST',
-      body: { event_id: +eventId, formula_id: selectedFormulaId, quantity: 1 }
+      body: { event_id: +eventId, formula_id: selectedFormulaId, quantity: 1, promo_code: promoCode }
     });
     window.location.href = data.checkout_url;
   } catch(err) {
     showAlert(alertBox, err.message);
     btn.disabled = false;
-    btn.innerHTML = 'Réserver et payer →';
+    updateReserveLabel();
   }
 }
 
