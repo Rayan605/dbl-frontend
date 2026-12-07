@@ -457,3 +457,12 @@ h1,h2,h3,h4 { color: var(--bright); font-family: var(--font); font-weight: 700;
 .promo-msg.error { color:var(--danger); }
 .promo-old-price { text-decoration:line-through; color:var(--muted); font-size:.7em; font-weight:500; margin-right:4px; }
 @media (max-width:480px) { .promo-row { flex-direction:column; } .promo-btn { width:100%; } }
+
+/* ── Confirmation majorité (event.html) ────────────────── */
+.age-check { display:flex; align-items:flex-start; gap:11px; margin-top:20px; padding:14px 16px;
+  border:1px solid var(--border); border-radius:var(--r); background:var(--surface);
+  cursor:pointer; user-select:none; }
+.age-check input[type="checkbox"] { flex:0 0 18px; width:18px; height:18px; margin-top:1px;
+  accent-color:var(--accent); cursor:pointer; }
+.age-check span { font-size:13px; color:var(--text); line-height:1.45; }
+.age-check-sub { display:block; margin-top:4px; color:var(--sub); font-size:12px; }

@@ -114,6 +114,15 @@ function render(ev, formulas, avail) {
         <div id="promoMsg" class="promo-msg"></div>
       </div>`}
 
+      ${resaClosed ? '' : `
+      <label class="age-check" for="ageConfirm">
+        <input type="checkbox" id="ageConfirm">
+        <span>
+          Je certifie avoir <strong>18 ans ou plus</strong>.
+          <span class="age-check-sub">L'entrée pourra être refusée sur place si l'âge ne peut pas être vérifié.</span>
+        </span>
+      </label>`}
+
       <div id="resAlert" style="margin-top:16px;"></div>
 
       ${resaClosed ? '<div class="alert info" style="text-align:center;font-weight:600;">🔒 Réservations fermées pour cette soirée.</div>' : `
@@ -262,6 +271,11 @@ async function reserve() {
   }
   if (!selectedFormulaId) {
     showAlert(alertBox, 'Choisis une formule avant de continuer.');
+    return;
+  }
+  const ageBox = document.getElementById('ageConfirm');
+  if (ageBox && !ageBox.checked) {
+    showAlert(alertBox, 'Confirme que tu as 18 ans ou plus avant de continuer.');
     return;
   }
   const btn = document.getElementById('reserveBtn');
