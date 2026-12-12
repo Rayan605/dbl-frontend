@@ -199,6 +199,11 @@
           <div class="field"><label>Ville</label><input type="text" id="ev-city" required></div>
           <div class="field"><label>Département</label><input type="text" id="ev-dept" placeholder="ex: 75"></div>
         </div>
+        <div class="field"><label>Adresse exacte</label><input type="text" id="ev-address" placeholder="ex: 12 rue des Lilas, 75010 Paris"></div>
+        <label class="age-check" for="ev-address-hidden" style="margin-top:0;">
+          <input type="checkbox" id="ev-address-hidden" checked>
+          <span>Masquer l'adresse avant achat <span class="age-check-sub">Le client voit « Adresse révélée à l'achat » tant qu'il n'a pas de place payée sur cette soirée. Décoche pour l'afficher à tout le monde dès maintenant.</span></span>
+        </label>
         <div class="field"><label>Description</label><textarea id="ev-desc"></textarea></div>
         <div class="field"><label>Images (jpg, png, webp)</label><input type="file" id="ev-images" multiple accept="image/*"></div>
         <button type="submit" class="btn btn-gold" id="createBtn">Publier la soirée</button>
@@ -228,6 +233,11 @@
               <div class="field"><label>Ville</label><input type="text" id="edit-city"></div>
               <div class="field"><label>Département</label><input type="text" id="edit-dept"></div>
             </div>
+            <div class="field"><label>Adresse exacte</label><input type="text" id="edit-address" placeholder="ex: 12 rue des Lilas, 75010 Paris"></div>
+            <label class="age-check" for="edit-address-hidden" style="margin-top:0;">
+              <input type="checkbox" id="edit-address-hidden">
+              <span>Masquer l'adresse avant achat <span class="age-check-sub">Le client voit « Adresse révélée à l'achat » tant qu'il n'a pas de place payée sur cette soirée.</span></span>
+            </label>
             <div class="field"><label>Description</label><textarea id="edit-desc"></textarea></div>
             <div class="field">
               <label>Images actuelles</label>
@@ -421,12 +431,15 @@ document.getElementById('createForm').addEventListener('submit', async e => {
   fd.append('date',        new Date(document.getElementById('ev-date').value).toISOString());
   fd.append('city',        document.getElementById('ev-city').value);
   fd.append('department',  document.getElementById('ev-dept').value);
+  fd.append('address',     document.getElementById('ev-address').value);
+  fd.append('address_hidden', document.getElementById('ev-address-hidden').checked ? '1' : '0');
   fd.append('max_people',  document.getElementById('ev-max').value);
   for (const f of document.getElementById('ev-images').files) fd.append('images', f);
   try {
     await apiFetch('/events', { method:'POST', body:fd });
     showAlert(alertBox, 'Soirée créée.', 'success');
     document.getElementById('createForm').reset();
+    document.getElementById('ev-address-hidden').checked = true;
     loadEvents();
   } catch(err) { showAlert(alertBox, err.message); }
   finally { btn.disabled=false; btn.textContent='Publier la soirée'; }
@@ -471,6 +484,7 @@ function renderEventsList() {
           <span class="tag">${ev.seats_taken}/${ev.max_people} places</span>
           <span class="tag ${ev.is_past?'tag-red':'tag-gold'}">${ev.is_past?'PASSÉE':'À VENIR'}</span>
           ${ev.reservations_open===0 ? '<span class="tag tag-red">RÉSA FERMÉES</span>' : ''}
+          <span class="tag">${ev.address_hidden ? '🔒 Adresse masquée' : '🔓 Adresse visible'}</span>
         </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -523,6 +537,14 @@ async function openEdit(id) {
   document.getElementById('edit-dept').value   = ev.department || '';
   document.getElementById('edit-desc').value   = ev.description || '';
   document.getElementById('edit-max').value    = ev.max_people || '';
+  document.getElementById('edit-address').value        = '';
+  document.getElementById('edit-address-hidden').checked = !!ev.address_hidden;
+  // L'adresse réelle peut être masquée dans allEvents : on va la chercher à part.
+  apiFetch(`/admin/events/${id}/location`).then(loc => {
+    if (editEventId !== id) return; // la modale a changé entre temps
+    document.getElementById('edit-address').value        = loc.address || '';
+    document.getElementById('edit-address-hidden').checked = !!loc.address_hidden;
+  }).catch(() => {});
   if (ev.date) {
     // datetime-local attend "YYYY-MM-DDTHH:mm"
     const d = new Date(ev.date);
@@ -572,6 +594,8 @@ document.getElementById('editForm').addEventListener('submit', async e => {
   const date  = document.getElementById('edit-date').value;
   const city  = document.getElementById('edit-city').value.trim();
   const dept  = document.getElementById('edit-dept').value.trim();
+  const address = document.getElementById('edit-address').value;
+  const addressHidden = document.getElementById('edit-address-hidden').checked;
   const max   = document.getElementById('edit-max').value;
   const desc  = document.getElementById('edit-desc').value;
 
@@ -579,6 +603,8 @@ document.getElementById('editForm').addEventListener('submit', async e => {
   if (date)  fd.append('date', new Date(date).toISOString());
   if (city)  fd.append('city', city);
   if (dept)  fd.append('department', dept);
+  fd.append('address', address);
+  fd.append('address_hidden', addressHidden ? '1' : '0');
   if (max)   fd.append('max_people', max);
   fd.append('description', desc);
   if (deleteImageIds.size) fd.append('delete_image_ids', [...deleteImageIds].join(','));
