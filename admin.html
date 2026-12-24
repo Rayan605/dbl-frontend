@@ -268,7 +268,11 @@
     <div class="admin-block">
       <div class="admin-block-title">Formules</div>
       <div class="admin-block-sub">Prix en centimes (100€ = 10000). Réservations max : 0 = illimité.</div>
-      <div style="margin-bottom:10px;">
+      <label class="ev-pick" style="margin-bottom:12px;">
+        <input type="checkbox" class="ev-check" id="statsToggle">
+        <span>Afficher le compteur de réservations</span>
+      </label>
+      <div id="statsEventWrap" style="margin-bottom:10px;display:none;">
         <label class="label">Soirée pour les places restantes</label>
         <select id="statsEventSel" style="margin-top:6px;background:var(--raised);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:var(--r);font-family:inherit;font-size:13px;width:100%;max-width:360px;">
           <option value="">— Choisir une soirée —</option>
@@ -659,13 +663,29 @@ document.getElementById('addRecapBtn').addEventListener('click', async () => {
 let formulas = [];
 let formulaStats = {};
 
+// Compteur de réservations par formule : option désactivée par défaut,
+// le choix est mémorisé dans ce navigateur.
+const STATS_KEY = 'admin_formula_counter';
+const statsToggle = document.getElementById('statsToggle');
+try { statsToggle.checked = localStorage.getItem(STATS_KEY) === '1'; } catch(_) {}
+
+function syncStatsToggle() {
+  document.getElementById('statsEventWrap').style.display = statsToggle.checked ? '' : 'none';
+}
+syncStatsToggle();
+statsToggle.addEventListener('change', () => {
+  try { localStorage.setItem(STATS_KEY, statsToggle.checked ? '1' : '0'); } catch(_) {}
+  syncStatsToggle();
+  loadFormulaStats();
+});
+
 async function loadFormulaStats() {
-  const evId = document.getElementById('statsEventSel').value;
+  const evId = statsToggle.checked ? document.getElementById('statsEventSel').value : '';
   formulaStats = {};
   if (evId) {
     try {
       const stats = await apiFetch(`/admin/formulas/stats?event_id=${evId}`);
-      if (document.getElementById('statsEventSel').value !== evId) return; // sélection changée entre temps
+      if (!statsToggle.checked || document.getElementById('statsEventSel').value !== evId) return; // option ou sélection changée entre temps
       stats.forEach(s => { formulaStats[s.id] = s; });
     } catch(err) { console.error(err); }
   }
