@@ -177,8 +177,7 @@
     <button class="tab-btn active" onclick="switchTab('soirees')">Soirées</button>
     <button class="tab-btn" onclick="switchTab('formules')">Formules</button>
     <button class="tab-btn" onclick="switchTab('promos')">Codes promo</button>
-    <button class="tab-btn" onclick="switchTab('resa1')">Résa 1</button>
-    <button class="tab-btn" onclick="switchTab('resa2')">Résa 2</button>
+    <button class="tab-btn" onclick="switchTab('resa2')">Réservations</button>
     <button class="tab-btn" onclick="switchTab('users')">Utilisateurs</button>
     <button class="tab-btn" onclick="switchTab('notifs')">Notifications</button>
   </div>
@@ -413,7 +412,7 @@ function switchTab(name) {
   document.querySelector(`.tab-btn[onclick="switchTab('${name}')"]`).classList.add('active');
   if (isResa) {
     resaAccount = name === 'resa1' ? 1 : 2;
-    document.getElementById('resaTitle').textContent = `Réservations ${resaAccount}`;
+    document.getElementById('resaTitle').textContent = `Réservations`;
     loadReservations();
   }
   if (name === 'notifs') loadNotifs();
