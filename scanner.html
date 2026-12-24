@@ -231,7 +231,7 @@ function showToast(data) {
     data.formula_name || data.event_title || '';
   const badge = document.getElementById('toastBadge');
   badge.className = `toast-badge ${type}`;
-  badge.textContent = data.valid ? (isGirl ? '♀ ENTRÉE GRATUITE' : '✓ BIENVENUE') : (data.already_scanned ? '⚠ DÉJÀ SCANNÉ' : '✕ REFUSÉ');
+  badge.textContent = data.valid ? (isGirl ? '♀ ENTRÉE FILLE' : '✓ BIENVENUE') : (data.already_scanned ? '⚠ DÉJÀ SCANNÉ' : '✕ REFUSÉ');
 
   vfSq.className = `vf-square ${type}`;
   toast.className = `scan-toast show ${type}`;

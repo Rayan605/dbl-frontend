@@ -177,7 +177,8 @@
     <button class="tab-btn active" onclick="switchTab('soirees')">Soirées</button>
     <button class="tab-btn" onclick="switchTab('formules')">Formules</button>
     <button class="tab-btn" onclick="switchTab('promos')">Codes promo</button>
-    <button class="tab-btn" onclick="switchTab('reservations')">Réservations</button>
+    <button class="tab-btn" onclick="switchTab('resa1')">Résa 1</button>
+    <button class="tab-btn" onclick="switchTab('resa2')">Résa 2</button>
     <button class="tab-btn" onclick="switchTab('users')">Utilisateurs</button>
     <button class="tab-btn" onclick="switchTab('notifs')">Notifications</button>
   </div>
@@ -269,7 +270,7 @@
       <div class="admin-block-title">Formules</div>
       <div class="admin-block-sub">Prix en centimes (100€ = 10000). Réservations max : 0 = illimité.</div>
       <div style="margin-bottom:10px;">
-        <label class="label">Soirée pour les stats</label>
+        <label class="label">Soirée pour les places restantes</label>
         <select id="statsEventSel" style="margin-top:6px;background:var(--raised);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:var(--r);font-family:inherit;font-size:13px;width:100%;max-width:360px;">
           <option value="">— Choisir une soirée —</option>
         </select>
@@ -298,7 +299,7 @@
   <!-- ═══════════ TAB : RÉSERVATIONS ═══════════ -->
   <div id="tab-reservations" class="tab-pane">
     <div class="admin-block">
-      <div class="admin-block-title">Réservations</div>
+      <div class="admin-block-title" id="resaTitle">Réservations</div>
       <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
         <select id="resaEventFilter" style="background:var(--raised);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:var(--r);font-family:inherit;font-size:13px;flex:1;min-width:180px;">
           <option value="">Toutes les soirées</option>
@@ -407,9 +408,14 @@ function fmtDate(iso) {
 function switchTab(name) {
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.getElementById('tab-' + name).classList.add('active');
+  const isResa = name === 'resa1' || name === 'resa2'; // deux onglets, même tableau
+  document.getElementById('tab-' + (isResa ? 'reservations' : name)).classList.add('active');
   document.querySelector(`.tab-btn[onclick="switchTab('${name}')"]`).classList.add('active');
-  if (name === 'reservations') loadReservations();
+  if (isResa) {
+    resaAccount = name === 'resa1' ? 1 : 2;
+    document.getElementById('resaTitle').textContent = `Réservations ${resaAccount}`;
+    loadReservations();
+  }
   if (name === 'notifs') loadNotifs();
   if (name === 'promos') loadPromos();
 }
@@ -459,14 +465,21 @@ async function loadEvents() {
     const evOpts = '<option value="">Toutes les soirées</option>' +
       allEvents.map(e => `<option value="${e.id}">${esc(e.title)} (${new Date(e.date).toLocaleDateString('fr-FR')})</option>`).join('');
     document.getElementById('resaEventFilter').innerHTML = evOpts;
-    document.getElementById('statsEventSel').innerHTML =
+    const statsSel  = document.getElementById('statsEventSel');
+    const statsPrev = statsSel.value;
+    statsSel.innerHTML =
       '<option value="">— Choisir —</option>' +
       allEvents.map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join('');
+
+    // Par défaut : la prochaine soirée à venir, pour voir tout de suite les places restantes
+    const next = allEvents.filter(e => !e.is_past).sort((a, b) => new Date(a.date) - new Date(b.date))[0];
+    if (statsPrev && allEvents.some(e => e.id === +statsPrev)) statsSel.value = statsPrev;
+    else if (next) statsSel.value = next.id;
 
     renderEventsList();
     // Les cases "Soirées" des formules dépendent de allEvents : on re-render
     // si les formules sont déjà chargées (chargement parallèle au boot).
-    if (typeof formulas !== 'undefined' && formulas.length) renderFormulas();
+    loadFormulaStats();
   } catch(err) {
     document.getElementById('eventsAdmin').innerHTML = `<div class="label">${err.message}</div>`;
   }
@@ -647,15 +660,19 @@ document.getElementById('addRecapBtn').addEventListener('click', async () => {
 let formulas = [];
 let formulaStats = {};
 
-document.getElementById('statsEventSel').addEventListener('change', async function() {
-  if (!this.value) { formulaStats = {}; renderFormulas(); return; }
-  try {
-    const stats = await apiFetch(`/admin/formulas/stats?event_id=${this.value}`);
-    formulaStats = {};
-    stats.forEach(s => { formulaStats[s.id] = s; });
-    renderFormulas();
-  } catch(err) { console.error(err); }
-});
+async function loadFormulaStats() {
+  const evId = document.getElementById('statsEventSel').value;
+  formulaStats = {};
+  if (evId) {
+    try {
+      const stats = await apiFetch(`/admin/formulas/stats?event_id=${evId}`);
+      if (document.getElementById('statsEventSel').value !== evId) return; // sélection changée entre temps
+      stats.forEach(s => { formulaStats[s.id] = s; });
+    } catch(err) { console.error(err); }
+  }
+  renderFormulas();
+}
+document.getElementById('statsEventSel').addEventListener('change', loadFormulaStats);
 
 async function loadFormulas() {
   try {
@@ -695,13 +712,16 @@ function renderFormulas() {
     const maxR  = f.max_reservations || 0;
     let badge = '';
     let barHtml = '';
-    if (count !== null && maxR > 0) {
+    const left  = count !== null && maxR > 0 ? Math.max(0, maxR - count) : null;
+    if (left !== null) {
       const pct = Math.min(100, Math.round(count/maxR*100));
       const cls = pct >= 100 ? 'full' : pct >= 80 ? 'warn' : 'ok';
-      badge = `<span class="f-card-badge ${cls}">${count}/${maxR}</span>`;
+      badge = `<span class="f-card-badge ${cls}">${left > 0 ? `${left} place${left > 1 ? 's' : ''} restante${left > 1 ? 's' : ''}` : 'Complet'} · ${count}/${maxR}</span>`;
       barHtml = `<div class="stat-bar"><div class="stat-bar-fill ${pct>=100?'full':''}" style="width:${pct}%"></div></div>`;
     } else if (count !== null) {
-      badge = `<span class="f-card-badge ok">${count} résa</span>`;
+      badge = `<span class="f-card-badge ok">${count} résa · illimité</span>`;
+    } else if (maxR > 0) {
+      badge = `<span class="f-card-badge">max ${maxR}</span>`;
     }
 
     return `
@@ -727,6 +747,7 @@ function renderFormulas() {
           <div class="field">
             <label>Réservations max <span style="color:var(--muted);font-size:11px;">(0 = illimité)</span></label>
             <input type="number" id="f-maxresa-${f.id}" value="${f.max_reservations||0}" min="0">
+            ${left !== null ? `<div class="price-hint">${left} restante${left > 1 ? 's' : ''} (${count} prise${count > 1 ? 's' : ''}) pour la soirée choisie</div>` : ''}
           </div>
           <div class="field">
             <label style="display:flex;align-items:center;gap:7px;cursor:pointer;flex-direction:row;">
@@ -776,7 +797,7 @@ async function saveFormula(id, btn) {
   try {
     const updated = await apiFetch(`/formulas/${id}`, { method:'PATCH', body: {
       name,
-      description: document.getElementById(`f-desc-${id}`).value.trim() || null,
+      description: document.getElementById(`f-desc-${id}`).value.trim(),
       price_cents:      +document.getElementById(`f-price-${id}`).value,
       max_guests:       +document.getElementById(`f-guests-${id}`).value,
       max_reservations: +document.getElementById(`f-maxresa-${id}`).value,
@@ -1045,17 +1066,21 @@ async function deletePromo(id, btn) {
 // ══════════════════════════════════════════════════════════
 //  RÉSERVATIONS
 // ══════════════════════════════════════════════════════════
+let resaAccount = 2; // 1 = compte Stripe 1 ; 2 = compte Stripe 2, gratuites et anciennes commandes
+
 async function loadReservations() {
+  const account = resaAccount;
   const eventId = document.getElementById('resaEventFilter').value;
   const status  = document.getElementById('resaStatusFilter').value;
   const tbody   = document.getElementById('resaTableBody');
   tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--sub);padding:20px;"><span class="spinner"></span></td></tr>';
 
   try {
-    let url = '/admin/reservations?';
+    let url = `/admin/reservations?stripe_account=${account}&`;
     if (eventId) url += `event_id=${eventId}&`;
     if (status)  url += `status=${status}&`;
     const resas = await apiFetch(url);
+    if (account !== resaAccount) return; // onglet changé entre temps
     const arr   = Array.isArray(resas) ? resas : [];
     document.getElementById('resaCount').textContent = `${arr.length} réservation${arr.length > 1 ? 's' : ''}`;
 

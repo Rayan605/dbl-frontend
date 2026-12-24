@@ -79,11 +79,12 @@ function render(ev, formulas, avail) {
           return true;
         }).map(f => {
           const isGirls = f.is_girls_only === 1 || f.is_girls_only === true;
+          const isFree = isGirls && !(f.price_cents > 0);
           const a = avail[String(f.id)] || {};
           const spotsLeft = a.spots_left;
           const isFull = spotsLeft !== null && spotsLeft !== undefined && spotsLeft <= 0;
           return `
-            <div class="formula-card${isGirls?' formula-girls':''}${isFull?' formula-unavail':''}" data-id="${f.id}" data-price="${f.price_cents}" data-girls="${isGirls}">
+            <div class="formula-card${isGirls?' formula-girls':''}${isFull?' formula-unavail':''}" data-id="${f.id}" data-price="${f.price_cents}" data-free="${isFree}">
               <div class="formula-left">
                 <div class="formula-name" style="${isFull ? 'text-decoration:line-through;opacity:0.55;' : ''}">
                   ${f.name}
@@ -92,12 +93,12 @@ function render(ev, formulas, avail) {
                 </div>
                 <div class="formula-desc" style="${isFull ? 'opacity:0.55;' : ''}">
                   ${f.description || ''}
-                  ${isGirls ? '<br><span style="color:var(--pink);font-size:13px;font-weight:600;">Entrée gratuite — réservé aux filles</span>' : ''}
+                  ${isGirls ? `<br><span style="color:var(--pink);font-size:13px;font-weight:600;">${isFree ? 'Entrée gratuite — réservé aux filles' : 'Réservé aux filles'}</span>` : ''}
                 </div>
                 ${f.max_guests > 0 ? `<div class="formula-guests" style="${isFull ? 'opacity:0.55;' : ''}">✦ Tu peux inviter jusqu'à ${f.max_guests} personne${f.max_guests > 1 ? 's' : ''}</div>` : ''}
               </div>
               <div class="formula-right">
-                <div class="formula-price" style="${isGirls?'color:var(--pink);':''}${isFull ? 'text-decoration:line-through;opacity:0.55;' : ''}">${isGirls?'GRATUIT':formatPrice(f.price_cents)}</div>
+                <div class="formula-price" style="${isGirls?'color:var(--pink);':''}${isFull ? 'text-decoration:line-through;opacity:0.55;' : ''}">${isFree?'GRATUIT':formatPrice(f.price_cents)}</div>
                 <div class="formula-check">✓</div>
               </div>
             </div>`;
@@ -169,7 +170,7 @@ function render(ev, formulas, avail) {
       document.querySelectorAll('.formula-card').forEach(x => x.classList.remove('selected'));
       el.classList.add('selected');
       selectedFormulaId = +el.dataset.id;
-      selectedFormuleFree = el.dataset.girls === 'true';
+      selectedFormuleFree = el.dataset.free === 'true';
       onFormulaChanged();
     });
   });
@@ -216,7 +217,7 @@ function showPromoPrice(formulaId, promo) {
 function updateReserveLabel() {
   const btn = document.getElementById('reserveBtn');
   if (!btn || btn.disabled) return;
-  btn.textContent = (appliedPromo && appliedPromo.final_price_cents === 0)
+  btn.textContent = selectedFormuleFree || (appliedPromo && appliedPromo.final_price_cents === 0)
     ? 'Réserver gratuitement →' : 'Réserver et payer →';
 }
 
