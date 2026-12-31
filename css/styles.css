@@ -466,3 +466,15 @@ h1,h2,h3,h4 { color: var(--bright); font-family: var(--font); font-weight: 700;
   accent-color:var(--accent); cursor:pointer; }
 .age-check span { font-size:13px; color:var(--text); line-height:1.45; }
 .age-check-sub { display:block; margin-top:4px; color:var(--sub); font-size:12px; }
+
+/* Remboursement (Ma liste) */
+.resa-card.refunded::before { background:var(--sub); }
+.resa-status.refunded { color:var(--sub); }
+.refund-note { width:100%; font-size:13px; color:var(--sub); }
+.refund-form { width:100%; padding:16px; border:1px solid var(--border); border-radius:10px; }
+.refund-form[hidden], .btn[hidden] { display:none; }
+.refund-form-title { font-weight:700; color:var(--bright); margin-bottom:6px; }
+.refund-form p { font-size:13px; line-height:1.5; color:var(--sub); margin:0 0 12px; }
+.refund-form textarea { width:100%; min-height:0; padding:10px 12px; font:inherit; font-size:14px; color:var(--text);
+  background:rgba(205,217,249,.06); border:1px solid var(--border); border-radius:8px; resize:vertical; }
+.refund-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }

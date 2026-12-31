@@ -80,6 +80,7 @@
     }
     .status-pill.paid     { background: rgba(200,169,110,0.15); color: var(--accent); }
     .status-pill.pending  { background: rgba(73,73,73,0.3);     color: var(--sub); }
+    .status-pill.refunded { background: rgba(73,73,73,0.3);     color: var(--sub); }
     .status-pill.cancelled{ background: rgba(217,79,79,0.12);   color: var(--danger); }
     .qr-btn {
       padding: 4px 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
@@ -178,6 +179,7 @@
     <button class="tab-btn" onclick="switchTab('formules')">Formules</button>
     <button class="tab-btn" onclick="switchTab('promos')">Codes promo</button>
     <button class="tab-btn" onclick="switchTab('resa2')">Réservations</button>
+    <button class="tab-btn" onclick="switchTab('refunds')">Remboursements<span id="refundsBadge"></span></button>
     <button class="tab-btn" onclick="switchTab('users')">Utilisateurs</button>
     <button class="tab-btn" onclick="switchTab('notifs')">Notifications</button>
   </div>
@@ -312,6 +314,7 @@
           <option value="paid">Payées</option>
           <option value="pending">En attente</option>
           <option value="cancelled">Annulées</option>
+          <option value="refunded">Remboursées</option>
         </select>
         <button class="btn btn-outline" onclick="loadReservations()">Filtrer</button>
       </div>
@@ -322,6 +325,7 @@
             <tr>
               <th>#</th>
               <th>Participant</th>
+              <th>Email</th>
               <th>Soirée</th>
               <th>Formule</th>
               <th>Statut</th>
@@ -331,10 +335,23 @@
             </tr>
           </thead>
           <tbody id="resaTableBody">
-            <tr><td colspan="8" style="text-align:center;color:var(--sub);padding:24px;">Chargement…</td></tr>
+            <tr><td colspan="9" style="text-align:center;color:var(--sub);padding:24px;">Chargement…</td></tr>
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ TAB : REMBOURSEMENTS ═══════════ -->
+  <div id="tab-refunds" class="tab-pane">
+    <div class="admin-block">
+      <div class="admin-block-title">Demandes à traiter</div>
+      <div class="admin-block-sub">Confirmer rembourse le client via Stripe, invalide son QR code (et ceux de ses invités) et libère la place. Refuser laisse la place valide.</div>
+      <div id="refundsPending"><div class="label">Chargement…</div></div>
+    </div>
+    <div class="admin-block">
+      <div class="admin-block-title">Demandes traitées</div>
+      <div id="refundsDone"></div>
     </div>
   </div>
 
@@ -383,6 +400,22 @@
   </div>
 </div>
 
+<!-- Modal : créer une réservation pour un utilisateur -->
+<div class="modal" id="addResaModal">
+  <div class="modal-inner">
+    <button class="modal-close" aria-label="Fermer" onclick="closeAddResa()">✕</button>
+    <div class="admin-block" style="margin:0;">
+      <div class="admin-block-title">Ajouter une réservation</div>
+      <div class="admin-block-sub" id="addResaFor"></div>
+      <div class="field" style="margin-bottom:14px;"><label for="addResaEvent">Soirée</label><select id="addResaEvent" onchange="fillAddResaFormulas()"></select></div>
+      <div class="field" style="margin-bottom:14px;"><label for="addResaFormula">Formule</label><select id="addResaFormula"></select></div>
+      <div class="admin-block-sub" style="margin:0 0 14px;">Place offerte (0 €). Le QR code apparaît tout de suite dans sa page « Ma liste ».</div>
+      <button class="btn btn-gold" id="addResaBtn" onclick="submitAddResa()">Créer la réservation</button>
+      <div id="addResaAlert" style="margin-top:10px;"></div>
+    </div>
+  </div>
+</div>
+
 <div id="footer"></div>
 
 <script src="js/config.js"></script>
@@ -421,6 +454,7 @@ function switchTab(name) {
   }
   if (name === 'notifs') loadNotifs();
   if (name === 'promos') loadPromos();
+  if (name === 'refunds') loadRefunds();
 }
 
 // ══════════════════════════════════════════════════════════
@@ -1092,7 +1126,7 @@ async function loadReservations() {
   const eventId = document.getElementById('resaEventFilter').value;
   const status  = document.getElementById('resaStatusFilter').value;
   const tbody   = document.getElementById('resaTableBody');
-  tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--sub);padding:20px;"><span class="spinner"></span></td></tr>';
+  tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--sub);padding:20px;"><span class="spinner"></span></td></tr>';
 
   try {
     let url = `/admin/reservations?stripe_account=${account}&`;
@@ -1104,7 +1138,7 @@ async function loadReservations() {
     document.getElementById('resaCount').textContent = `${arr.length} réservation${arr.length > 1 ? 's' : ''}`;
 
     if (!arr.length) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--sub);padding:20px;">Aucune réservation.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--sub);padding:20px;">Aucune réservation.</td></tr>';
       return;
     }
 
@@ -1113,8 +1147,9 @@ async function loadReservations() {
         <td style="color:var(--muted);font-size:12px;">#${r.id}</td>
         <td>
           <div style="font-weight:600;color:var(--bright);">${esc(r.holder_first_name||'')} ${esc(r.holder_last_name||'')}</div>
-          <div style="font-size:12px;color:var(--sub);">${esc(r.holder_email||'')} · ${r.holder_gender||''}</div>
+          <div style="font-size:12px;color:var(--sub);">${esc(r.holder_gender||'')}</div>
         </td>
+        <td style="font-size:12px;user-select:all;">${esc(r.holder_email||'—')}</td>
         <td>
           <div style="font-weight:500;">${esc(r.event_title||'')}</div>
           <div style="font-size:12px;color:var(--sub);">${r.event_date ? new Date(r.event_date).toLocaleDateString('fr-FR') : ''}</div>
@@ -1126,8 +1161,73 @@ async function loadReservations() {
         <td>${r.qr_token ? `<button class="qr-btn" onclick="openQr(${r.id})">QR</button>` : '<span style="color:var(--muted);font-size:12px;">—</span>'}</td>
       </tr>`).join('');
   } catch(err) {
-    tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger);padding:16px;">${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="color:var(--danger);padding:16px;">${err.message}</td></tr>`;
   }
+}
+
+// ══════════════════════════════════════════════════════════
+//  REMBOURSEMENTS
+// ══════════════════════════════════════════════════════════
+let refunds = [];
+
+async function loadRefunds() {
+  try {
+    refunds = await apiFetch('/admin/refunds');
+    renderRefunds();
+  } catch (err) {
+    document.getElementById('refundsPending').innerHTML = `<div class="label">${esc(err.message)}</div>`;
+  }
+}
+
+function refundRow(r) {
+  const done = r.refund_status === 'refunded';
+  const actions = done ? '' : `
+    <button class="btn btn-gold" style="padding:9px 14px;font-size:12px;" onclick="confirmRefund(${r.id}, this)">${r.refund_status === 'refused' ? 'Rembourser quand même' : 'Confirmer'} · ${euros(r.amount_paid_cents)}</button>
+    ${r.refund_status === 'requested' ? `<button class="btn btn-ghost" style="padding:9px 14px;font-size:12px;" onclick="refuseRefund(${r.id}, this)">Refuser</button>` : ''}`;
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;padding:14px 0;border-top:1px solid var(--border);gap:12px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:220px;">
+        <div style="font-weight:600;color:var(--bright);">${esc(r.holder_first_name)} ${esc(r.holder_last_name)} <span style="color:var(--muted);font-size:12px;">#${r.id}</span></div>
+        <div style="font-size:12px;color:var(--sub);">${esc(r.holder_email)}</div>
+        <div style="font-size:13px;margin-top:5px;">${esc(r.event_title)} · ${fmtDate(r.event_date)}</div>
+        <div style="font-size:13px;color:var(--sub);">${esc(r.formula_name)} · ${r.quantity} place${r.quantity > 1 ? 's' : ''} · ${euros(r.amount_paid_cents)}</div>
+        ${r.refund_reason ? `<div style="font-size:13px;margin-top:6px;overflow-wrap:anywhere;">« ${esc(r.refund_reason)} »</div>` : ''}
+        <div style="font-size:11px;color:var(--muted);margin-top:6px;">Demandé le ${fmtDate(r.refund_requested_at)}${r.refund_processed_at ? ` · ${done ? 'remboursé' : 'refusé'} le ${fmtDate(r.refund_processed_at)}` : ''}</div>
+        <div id="refund-alert-${r.id}" style="margin-top:6px;"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">${actions}</div>
+    </div>`;
+}
+
+function renderRefunds() {
+  const todo = refunds.filter(r => r.refund_status === 'requested');
+  const done = refunds.filter(r => r.refund_status !== 'requested');
+  document.getElementById('refundsBadge').textContent = todo.length ? ` (${todo.length})` : '';
+  document.getElementById('refundsPending').innerHTML = todo.map(refundRow).join('') || '<div class="label">Aucune demande en attente.</div>';
+  document.getElementById('refundsDone').innerHTML    = done.map(refundRow).join('') || '<div class="label">Aucune demande traitée.</div>';
+}
+
+async function processRefund(id, action, btn) {
+  const buttons = btn.parentElement.querySelectorAll('button');
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    await apiFetch(`/admin/refunds/${id}/${action}`, { method: 'POST' });
+    await loadRefunds();
+  } catch (err) {
+    showAlert(document.getElementById(`refund-alert-${id}`), esc(err.message));
+    buttons.forEach(b => { b.disabled = false; });
+  }
+}
+
+function confirmRefund(id, btn) {
+  const r = refunds.find(x => x.id === id);
+  if (!confirm(`Rembourser ${euros(r.amount_paid_cents)} à ${r.holder_first_name} ${r.holder_last_name} ? Son QR code sera invalidé et sa place libérée. C'est définitif.`)) return;
+  processRefund(id, 'confirm', btn);
+}
+
+function refuseRefund(id, btn) {
+  if (!confirm('Refuser cette demande ? Le client garde sa place.')) return;
+  processRefund(id, 'refuse', btn);
 }
 
 // ── QR Modal ─────────────────────────────────────────────
@@ -1180,12 +1280,60 @@ function renderUsers(users) {
           ${u.is_scanner ? '<span class="tag tag-lime">Scanner</span>' : ''}
         </div>
       </div>
+      <button class="qr-btn" onclick="openAddResa(${u.id})">+ Réservation</button>
       <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:13px;color:${u.is_scanner?'#8c8':'var(--sub)'};">
         <input type="checkbox" ${u.is_scanner?'checked':''} onchange="toggleScanner(${u.id}, this.checked, this)"
           style="width:15px;height:15px;cursor:pointer;accent-color:#6a9;">
         Scanner
       </label>
     </div>`).join('');
+}
+
+// ── Créer une réservation pour un utilisateur ────────────
+let addResaUser = null;
+const addResaModal = document.getElementById('addResaModal');
+addResaModal.addEventListener('click', e => { if (e.target === addResaModal) closeAddResa(); });
+
+function closeAddResa() { addResaModal.classList.remove('open'); }
+
+function openAddResa(uid) {
+  addResaUser = allUsers.find(u => u.id === uid);
+  document.getElementById('addResaFor').textContent = `${addResaUser.first_name} ${addResaUser.last_name} · ${addResaUser.email}`;
+  clearAlert(document.getElementById('addResaAlert'));
+  const events = allEvents.filter(e => !e.is_past).sort((a, b) => new Date(a.date) - new Date(b.date));
+  document.getElementById('addResaEvent').innerHTML = events.map(e =>
+    `<option value="${e.id}">${esc(e.title)} (${new Date(e.date).toLocaleDateString('fr-FR')})${e.seats_left > 0 ? '' : ' · complet'}</option>`).join('');
+  fillAddResaFormulas();
+  if (!events.length) showAlert(document.getElementById('addResaAlert'), 'Aucune soirée à venir.');
+  addResaModal.classList.add('open');
+}
+
+// Même règle que le site : les formules attribuées à la soirée, ou toutes s'il n'y en a aucune
+function fillAddResaFormulas() {
+  const evId = +document.getElementById('addResaEvent').value;
+  const own  = formulas.filter(f => (f.event_ids || []).includes(evId));
+  const list = evId ? (own.length ? own : formulas) : [];
+  document.getElementById('addResaFormula').innerHTML = list.map(f =>
+    `<option value="${f.id}">${esc(f.name)}${f.max_guests > 0 ? ` · ${1 + f.max_guests} places` : ''}</option>`).join('');
+  document.getElementById('addResaBtn').disabled = !list.length;
+}
+
+async function submitAddResa() {
+  const btn = document.getElementById('addResaBtn');
+  const box = document.getElementById('addResaAlert');
+  clearAlert(box);
+  btn.disabled = true;
+  try {
+    const r = await apiFetch(`/admin/users/${addResaUser.id}/reservations`, {
+      method: 'POST',
+      body: {
+        event_id:   +document.getElementById('addResaEvent').value,
+        formula_id: +document.getElementById('addResaFormula').value,
+      },
+    });
+    showAlert(box, `Réservation #${r.id} créée. Le QR code est dans la liste de ${esc(addResaUser.first_name)}.`, 'success');
+  } catch (err) { showAlert(box, esc(err.message)); }
+  btn.disabled = false;
 }
 
 async function toggleScanner(uid, val, cb) {
@@ -1270,5 +1418,6 @@ async function delNotif(id) {
 loadEvents();
 loadFormulas();
 loadUsers();
+loadRefunds(); // compteur de demandes dans l'onglet
 </script>
 </body></html>

@@ -89,6 +89,46 @@ async function openQr(reservationId, isGuest = false, guestId = null) {
   }
 }
 
+// ── Remboursement ────────────────────────────────────────
+function refundBlock(r) {
+  const note = t => `<div class="refund-note">${t}</div>`;
+  if (r.refund_status === 'requested') return note('↩ Remboursement demandé. Ta place reste valide tant que la demande n\'est pas acceptée.');
+  if (r.refund_status === 'refused')   return note('Demande de remboursement refusée. Ta place reste valide.');
+  if (!r.can_request_refund) return '';
+  const limit = new Date(r.refund_deadline).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  return `
+    <button class="btn btn-ghost" id="refund-btn-${r.id}" onclick="toggleRefund(${r.id}, true)">Demander un remboursement</button>
+    <div class="refund-form" id="refund-form-${r.id}" hidden>
+      <div class="refund-form-title">Demander le remboursement de ${formatPrice(r.amount_paid_cents)} ?</div>
+      <p>Si ta demande est acceptée, ta place est annulée et ton QR code ne marche plus${r.formula_max_guests > 0 ? ', ceux de tes invités non plus' : ''}. Demande possible jusqu'au ${limit}.</p>
+      <textarea id="refund-reason-${r.id}" maxlength="500" rows="2" placeholder="Raison (optionnel)"></textarea>
+      <div class="refund-actions">
+        <button class="btn btn-red" onclick="sendRefund(${r.id}, this)">Envoyer la demande</button>
+        <button class="btn btn-ghost" onclick="toggleRefund(${r.id}, false)">Garder ma place</button>
+      </div>
+      <div id="refund-alert-${r.id}"></div>
+    </div>`;
+}
+
+function toggleRefund(id, open) {
+  document.getElementById(`refund-form-${id}`).hidden = !open;
+  document.getElementById(`refund-btn-${id}`).hidden = open;
+}
+
+async function sendRefund(id, btn) {
+  btn.disabled = true;
+  try {
+    await apiFetch(`/reservations/${id}/refund-request`, {
+      method: 'POST',
+      body: { reason: document.getElementById(`refund-reason-${id}`).value },
+    });
+    load();
+  } catch (err) {
+    showAlert(document.getElementById(`refund-alert-${id}`), err.message);
+    btn.disabled = false;
+  }
+}
+
 async function load() {
   const container = document.getElementById('resaList');
   try {
@@ -108,7 +148,7 @@ async function load() {
     if (resas.length) {
       container.innerHTML += `<h3 style="font-family:'Playfair Display',serif;font-size:1.4rem;color:var(--white);margin-bottom:16px;">Mes réservations</h3>`;
       resas.forEach(r => {
-        const statusLabel = r.status === 'paid' ? 'CONFIRMÉ' : r.status === 'pending' ? 'EN ATTENTE' : 'ANNULÉ';
+        const statusLabel = { paid: 'CONFIRMÉ', pending: 'EN ATTENTE', refunded: 'REMBOURSÉ' }[r.status] || 'ANNULÉ';
         const hasInvite = r.status === 'paid' && r.invite_token && r.formula_max_guests > 0;
         const inviteUrl = hasInvite ? `${location.origin}${location.pathname.replace('my-reservations.html','invite.html')}?token=${r.invite_token}` : '';
 
@@ -135,6 +175,7 @@ async function load() {
                 <button class="copy-btn" onclick="navigator.clipboard.writeText('${inviteUrl}').then(()=>{this.textContent='COPIÉ ✓';setTimeout(()=>{this.textContent='COPIER'},1800)})">COPIER</button>
               </div>
             </div>` : ''}
+            ${refundBlock(r)}
           </div>` : ''}
         `;
         container.appendChild(card);
